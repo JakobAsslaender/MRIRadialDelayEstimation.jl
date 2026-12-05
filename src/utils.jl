@@ -98,6 +98,80 @@ function reconstruct_cg(
 end
 
 
+# ── Linear phase fit ────────────────────────────────────────────────────
+"""
+    fit_linear_phase(recon_phalf, recon_nhalf; phase_fit=:weighted, threshold=0.5) -> p
+
+Fit the phase difference `angle(recon_phalf / recon_nhalf)` with the linear
+model `p[1] + Σ_d p[d+1] * x_d`, where `x_d ∈ [-0.5, 0.5]` spans the grid
+along dimension `d`.
+
+# Keyword Arguments
+- `phase_fit::Symbol`: fitting method.
+  - `:weighted` (default): weighted least squares over all voxels with
+    inverse-variance weights `w = |p|²|n|² / (|p|² + |n|²)`, which follow from
+    `Var(angle(p/n)) ≈ σ²/2 · (1/|p|² + 1/|n|²)` for i.i.d. complex noise of
+    variance `σ²`.  To be robust against phase wrapping, the fit is applied to
+    the residual phase after removing an initial estimate obtained from the
+    weighted mean phase increment between neighboring voxels.  Has no free
+    parameters.
+  - `:masked`: unweighted least squares inside a mask obtained by thresholding
+    `|p + n|` and morphological opening.
+- `threshold::Real`: relative threshold (fraction of the 90th percentile of
+  `|p + n|`) for the mask.  Only used with `phase_fit = :masked`.
+
+# Returns
+- `p::Vector`: fitted coefficients `[offset, slope_1, …, slope_N]`.
+"""
+function fit_linear_phase(
+    recon_phalf::AbstractArray{<:Complex},
+    recon_nhalf::AbstractArray{<:Complex};
+    phase_fit::Symbol = :weighted,
+    threshold::Real = 0.5,
+)
+    grid = ndgrid((range(-0.5, 0.5, n) for n in size(recon_phalf))...)
+
+    if phase_fit === :weighted
+        # Complex phase difference c = p n̄ / √(|p|² + |n|²), so that |c|² equals
+        # the inverse-variance weight.  Normalize first to avoid Float32 underflow.
+        s = max(maximum(abs, recon_phalf), maximum(abs, recon_nhalf))
+        p = recon_phalf ./ s
+        n = recon_nhalf ./ s
+        c = @. p * conj(n) / sqrt(max(abs2(p) + abs2(n), floatmin(real(eltype(p)))))
+        w = abs2.(c)
+
+        # Wrap-robust initial estimate: the slope is the (weighted) mean phase
+        # increment between neighboring voxels, the offset the weighted mean phase
+        # after removing the ramp.  Requires a phase increment < π per voxel.
+        p0 = zeros(real(eltype(c)), ndims(c) + 1)
+        for d in 1:ndims(c)
+            nd = size(c, d)
+            nd > 1 || continue
+            p0[d+1] = angle(sum(selectdim(c, d, 2:nd) .* conj.(selectdim(c, d, 1:nd-1)))) * (nd - 1)
+        end
+        ramp = sum(p0[d+1] .* grid[d] for d in 1:ndims(c))
+        p0[1] = angle(sum(c .* cis.(-ramp)))
+
+        # Weighted least squares on the re-wrapped residual phase:
+        # minimize ‖√w ⊙ (A Δp - r)‖²
+        r = angle.(c .* cis.(-(p0[1] .+ ramp)))
+        sw = vec(sqrt.(w))
+        A = hcat(sw, (sw .* vec(g) for g in grid)...)
+        return p0 .+ A \ (sw .* vec(r))
+    elseif phase_fit === :masked
+        pd = angle.(recon_phalf ./ recon_nhalf)
+        combined = recon_phalf .+ recon_nhalf
+        mask = abs.(combined) .> threshold * quantile(vec(abs.(combined)), 0.9)
+        mask = opening(mask, strel_box(mask, r=1))
+
+        A = hcat(ones(eltype(grid[1]), count(mask)), (g[mask] for g in grid)...)
+        return A \ pd[mask]
+    else
+        throw(ArgumentError("`phase_fit` must be `:weighted` or `:masked`, got `:$phase_fit`."))
+    end
+end
+
+
 function traj_3D_radial(Nr, theta, phi, delay)
     theta = reshape(theta, :, 1)
     phi   = reshape(phi,   :, 1)

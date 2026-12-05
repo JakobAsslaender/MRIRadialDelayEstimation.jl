@@ -54,7 +54,6 @@ using Unitful: mm
     Ntrials   = 3
     Niter     = 20
     max_delay = 2.5 / Nr
-    threshold = 0.5
     downsample = (32, 32, 32)
     img_shape  = ntuple(_ -> maximum((nx, ny, nz)), 3)
     # Expressed in units of readout samples (delays are in 1/Nr) so the
@@ -92,7 +91,7 @@ using Unitful: mm
         # Estimate delay
         delay, _ = estimate_delay(
             data, theta, phi, Nr, (nx, ny, nz);
-            Niter, threshold, downsample, converge_tol=0.0,
+            Niter, downsample, converge_tol=0.0,
         )
 
         errors_all[:, itrial] .= delay .- true_delay

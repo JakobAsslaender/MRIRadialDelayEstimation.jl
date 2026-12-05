@@ -19,7 +19,9 @@ The algorithm works by:
 2. Reconstructing each half-set on a coarse grid using conjugate-gradient (CG)
    SENSE.
 3. Fitting the linear phase difference between the two half-set images to
-   recover the k-space shift (delay) along that axis.
+   recover the k-space shift (delay) along that axis.  By default, the fit is a
+   wrap-robust, inverse-variance weighted least-squares fit over all voxels,
+   which requires no mask and no free parameters.
 4. Iterating until convergence.
 
 ## Installation
@@ -122,7 +124,8 @@ for full API details and keyword arguments.
 | `Niter` | `10` | Number of outer iterations (each loops over all axes) |
 | `Niter_cg` | `100` | Max CG iterations per reconstruction |
 | `downsample` | `(32,32,32)` 3D / `(64,64)` 2D | Coarse reconstruction grid size |
-| `threshold` | `0.5` | Relative mask threshold for the phase fit |
+| `phase_fit` | `:weighted` | Phase fit method: `:weighted` (weighted least squares, no free parameters) or `:masked` (thresholded mask) |
+| `threshold` | `0.5` | Relative mask threshold for the phase fit (`phase_fit = :masked` only) |
 | `converge_tol` | `1e-2/Nr` | Early-stopping tolerance on delay change |
 | `device` | `identity` | Device transfer function (`identity` for CPU, `cu` for GPU) |
 | `verbose` | `false` | Print per-iteration progress |

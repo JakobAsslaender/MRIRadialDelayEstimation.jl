@@ -6,6 +6,7 @@ using Test
     include("test_conventions.jl")
     include("test_decompose_kooshball.jl")
     include("test_correct_trajectory.jl")
+    include("test_phase_fit.jl")
     include("test_delay_estimation.jl")
     include("test_delay_estimation_2d.jl")
 end

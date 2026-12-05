@@ -21,8 +21,13 @@ each half on a coarse grid using CG, and fitting the resulting linear phase diff
 - `Niter`: number of outer iterations (each iteration loops over 3 axes).
   Default `10`.
 - `Niter_cg`: maximum CG iterations per reconstruction. Default `100`.
+- `phase_fit::Symbol`: how the linear phase difference is fitted.
+  `:weighted` (default) uses inverse-variance weighted least squares over all
+  voxels and has no free parameters.  `:masked` uses unweighted least squares
+  inside a thresholded, morphologically opened signal mask.
 - `threshold`: relative threshold (fraction of the 90th percentile) used to
-  build the spatial mask for the linear fit. Default `0.5`.
+  build the spatial mask for the linear fit. Only used with
+  `phase_fit = :masked`. Default `0.5`.
 - `converge_tol`: early-stopping tolerance on the maximum absolute delay
   change per iteration.  Default `1e-2 / Nr`.
 - `downsample`: coarse reconstruction grid size. Default `(32, 32, 32)`.
@@ -63,6 +68,7 @@ function estimate_delay(
     delay_init::AbstractVector{<:Real} = zeros(real(eltype(data)), 3),
     Niter::Integer = 10,
     Niter_cg::Integer = 100,
+    phase_fit::Symbol = :weighted,
     threshold::Real = 0.5,
     converge_tol = 1e-2 / Nr,
     downsample::NTuple{3,<:Integer} = (32, 32, 32),
@@ -142,29 +148,8 @@ function estimate_delay(
             recon_phalf = to_cpu(recon_phalf)
             recon_nhalf = to_cpu(recon_nhalf)
 
-            # Phase difference between the two half-sets
-            pd = angle.(recon_phalf ./ recon_nhalf)
-
-            # Build mask on the downsampled grid
-            combined = recon_phalf .+ recon_nhalf
-            mask_ds = abs.(combined) .> threshold * quantile(vec(abs.(combined)), 0.9)
-            mask_ds = opening(mask_ds, strel_box(mask_ds, r=1))
-            
-            (Xds, Yds, Zds) = ndgrid(
-                range(-0.5, 0.5, downsample[1]),
-                range(-0.5, 0.5, downsample[2]),
-                range(-0.5, 0.5, downsample[3]),
-            )
-
-               Pos_ds = cat(dims=2,
-                ones(eltype(Xds), length(Xds[mask_ds])),
-                Xds[mask_ds],
-                Yds[mask_ds],
-                Zds[mask_ds],
-            )
-
-            # Linear least-squares fit: phase = [1, x, y, z] * p
-            p_fit = Pos_ds \ pd[mask_ds]
+            # Fit the phase difference between the two half-sets: phase = [1, x, y, z] * p
+            p_fit = fit_linear_phase(recon_phalf, recon_nhalf; phase_fit, threshold)
 
             # Update delay along the current axis
             Δk_cart = p_fit[idir + 1]/(4π) # 2π from Fourier transform and factor 2 because we need to shift each hemisphere by half
